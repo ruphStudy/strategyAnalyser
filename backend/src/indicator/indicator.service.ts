@@ -1,17 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
-import { IndicatorSnapshot, IndicatorSnapshotDocument } from './schemas/indicator-snapshot.schema';
 import { CandleDto } from '../common/dtos/market.dto';
 
 @Injectable()
 export class IndicatorService {
   private logger = new Logger('IndicatorService');
-
-  constructor(
-    @InjectModel(IndicatorSnapshot.name)
-    private indicatorSnapshotModel: Model<IndicatorSnapshotDocument>,
-  ) {}
 
   /**
    * Calculate EMA (Exponential Moving Average)
@@ -30,6 +22,28 @@ export class IndicatorService {
     }
 
     return ema;
+  }
+
+  private calculateEMAValues(values: number[], period: number): number[] {
+    if (values.length === 0) return [];
+
+    const emaValues: number[] = [];
+    const multiplier = 2 / (period + 1);
+    let ema = values[0];
+
+    for (let index = 0; index < values.length; index++) {
+      if (index < period - 1) {
+        ema = this.calculateSMA(values.slice(0, index + 1));
+      } else if (index === period - 1) {
+        ema = this.calculateSMA(values.slice(0, period));
+      } else {
+        ema = values[index] * multiplier + ema * (1 - multiplier);
+      }
+
+      emaValues.push(ema);
+    }
+
+    return emaValues;
   }
 
   /**
@@ -96,17 +110,16 @@ export class IndicatorService {
    * Calculate MACD (Moving Average Convergence Divergence)
    */
   calculateMACD(prices: number[]): { macd: number; signal: number; histogram: number } {
-    const ema12 = this.calculateEMA(prices, 12);
-    const ema26 = this.calculateEMA(prices, 26);
-    const macd = ema12 - ema26;
+    if (prices.length === 0) {
+      return { macd: 0, signal: 0, histogram: 0 };
+    }
 
-    // Calculate signal line (9-period EMA of MACD)
-    const recentPrices = prices.slice(-26);
-    const ema12Recent = this.calculateEMA(recentPrices, 12);
-    const ema26Recent = this.calculateEMA(recentPrices, 26);
-    const macdRecent = ema12Recent - ema26Recent;
-
-    const signal = (macd + macdRecent) / 2; // Simplified signal calculation
+    const ema12Values = this.calculateEMAValues(prices, 12);
+    const ema26Values = this.calculateEMAValues(prices, 26);
+    const macdValues = prices.map((_, index) => ema12Values[index] - ema26Values[index]);
+    const signalValues = this.calculateEMAValues(macdValues, 9);
+    const macd = macdValues[macdValues.length - 1];
+    const signal = signalValues[signalValues.length - 1];
     const histogram = macd - signal;
 
     return { macd, signal, histogram };
@@ -118,9 +131,9 @@ export class IndicatorService {
   calculateADX(candles: CandleDto[], period: number = 14): number {
     if (candles.length < period * 2) return 0;
 
-    let plusDM = 0;
-    let minusDM = 0;
-    let tr = 0;
+    const trueRanges: number[] = [];
+    const plusDirectionalMoves: number[] = [];
+    const minusDirectionalMoves: number[] = [];
 
     for (let i = 1; i < candles.length; i++) {
       const curr = candles[i];
@@ -128,28 +141,45 @@ export class IndicatorService {
 
       const upMove = curr.high - prev.high;
       const downMove = prev.low - curr.low;
-
-      if (upMove > downMove && upMove > 0) {
-        plusDM += upMove;
-      } else {
-        plusDM = 0;
-      }
-
-      if (downMove > upMove && downMove > 0) {
-        minusDM += downMove;
-      } else {
-        minusDM = 0;
-      }
-
-      tr += Math.max(
+      const trueRange = Math.max(
         curr.high - curr.low,
         Math.abs(curr.high - prev.close),
         Math.abs(curr.low - prev.close),
       );
+
+      trueRanges.push(trueRange);
+      plusDirectionalMoves.push(upMove > downMove && upMove > 0 ? upMove : 0);
+      minusDirectionalMoves.push(downMove > upMove && downMove > 0 ? downMove : 0);
     }
 
-    const di = Math.abs(plusDM - minusDM) / tr;
-    const adx = (di / (plusDM + minusDM)) * 100;
+    let smoothedTrueRange = trueRanges.slice(0, period).reduce((sum, value) => sum + value, 0);
+    let smoothedPlusDM = plusDirectionalMoves.slice(0, period).reduce((sum, value) => sum + value, 0);
+    let smoothedMinusDM = minusDirectionalMoves.slice(0, period).reduce((sum, value) => sum + value, 0);
+    const directionalIndexes: number[] = [];
+
+    for (let index = period; index < trueRanges.length; index++) {
+      smoothedTrueRange = smoothedTrueRange - smoothedTrueRange / period + trueRanges[index];
+      smoothedPlusDM = smoothedPlusDM - smoothedPlusDM / period + plusDirectionalMoves[index];
+      smoothedMinusDM = smoothedMinusDM - smoothedMinusDM / period + minusDirectionalMoves[index];
+
+      if (smoothedTrueRange === 0) {
+        directionalIndexes.push(0);
+        continue;
+      }
+
+      const plusDI = (smoothedPlusDM / smoothedTrueRange) * 100;
+      const minusDI = (smoothedMinusDM / smoothedTrueRange) * 100;
+      const directionalSum = plusDI + minusDI;
+      const directionalIndex = directionalSum === 0 ? 0 : (Math.abs(plusDI - minusDI) / directionalSum) * 100;
+      directionalIndexes.push(directionalIndex);
+    }
+
+    if (directionalIndexes.length === 0) {
+      return 0;
+    }
+
+    const recentDirectionalIndexes = directionalIndexes.slice(-period);
+    const adx = this.calculateSMA(recentDirectionalIndexes);
 
     return Math.min(100, Math.max(0, adx));
   }
@@ -244,6 +274,13 @@ export class IndicatorService {
     symbol: string,
     candles: CandleDto[],
   ): Promise<any> {
+    return this.calculateIndicatorSnapshot(symbol, candles);
+  }
+
+  calculateIndicatorSnapshot(
+    symbol: string,
+    candles: CandleDto[],
+  ): any | null {
     if (candles.length < 26) {
       this.logger.warn(`Insufficient candles for ${symbol}: ${candles.length}`);
       return null;
@@ -281,9 +318,6 @@ export class IndicatorService {
       lowerWickPercent,
     };
 
-    // Store snapshot
-    await this.indicatorSnapshotModel.create(snapshot);
-
     return snapshot;
   }
 
@@ -291,20 +325,13 @@ export class IndicatorService {
    * Get latest indicator snapshot
    */
   async getLatestSnapshot(symbol: string): Promise<any> {
-    return this.indicatorSnapshotModel
-      .findOne({ symbol })
-      .sort({ timestamp: -1 })
-      .exec();
+    return null;
   }
 
   /**
    * Get historical snapshots
    */
   async getHistoricalSnapshots(symbol: string, limit: number = 100): Promise<any[]> {
-    return this.indicatorSnapshotModel
-      .find({ symbol })
-      .sort({ timestamp: -1 })
-      .limit(limit)
-      .exec();
+    return [];
   }
 }

@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Param, Body } from '@nestjs/common';
+import { Controller, Get, Post, Param, Query } from '@nestjs/common';
 import { MarketService } from './market.service';
 
 @Controller('market')
@@ -16,6 +16,17 @@ export class MarketController {
       connected: this.marketService.isMarketConnected(),
       symbol: this.marketService.getCurrentSymbol(),
     };
+  }
+
+  @Get('search')
+  async searchInstruments(@Query('query') query: string): Promise<any[]> {
+    return this.marketService.searchInstruments(query);
+  }
+
+  @Post('instruments/resolve')
+  async resolveInstruments(@Query('keys') keys: string): Promise<any[]> {
+    const instrumentKeys = keys ? keys.split(',').map((k) => k.trim()).filter(Boolean) : [];
+    return this.marketService.resolveInstrumentLabels(instrumentKeys);
   }
 
   @Post('switch-symbol/:symbol')

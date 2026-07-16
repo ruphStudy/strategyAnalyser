@@ -2,7 +2,7 @@
 
 ## Base URL
 ```
-http://localhost:3000
+http://localhost:3001
 ```
 
 ## Health Check
@@ -33,7 +33,7 @@ GET /market/status
 ```json
 {
   "connected": true,
-  "symbol": "SBIN-EQ"
+  "symbol": "NSE_EQ|INE848E01016"
 }
 ```
 
@@ -45,7 +45,7 @@ GET /market/current-symbol
 **Response:**
 ```json
 {
-  "symbol": "SBIN-EQ"
+  "symbol": "NSE_EQ|INE848E01016"
 }
 ```
 
@@ -55,12 +55,12 @@ POST /market/switch-symbol/:symbol
 ```
 
 **Parameters:**
-- `symbol` (path): Trading symbol (e.g., "SBIN-EQ")
+- `symbol` (path): Upstox instrument key (e.g., "NSE_EQ|INE848E01016")
 
 **Response:**
 ```json
 {
-  "message": "Switched to SBIN-EQ"
+  "message": "Switched to NSE_EQ|INE848E01016"
 }
 ```
 
@@ -70,13 +70,13 @@ GET /market/historical-candles/:symbol
 ```
 
 **Parameters:**
-- `symbol` (path): Trading symbol
+- `symbol` (path): Upstox instrument key
 
 **Response:**
 ```json
 [
   {
-    "symbol": "SBIN-EQ",
+    "symbol": "NSE_EQ|INE848E01016",
     "timestamp": 1719734400000,
     "open": 520.50,
     "high": 521.00,
@@ -93,14 +93,14 @@ GET /market/ticks/:symbol
 ```
 
 **Parameters:**
-- `symbol` (path): Trading symbol
+- `symbol` (path): Upstox instrument key
 - `limit` (query, optional): Maximum results (default: 100)
 
 **Response:**
 ```json
 [
   {
-    "symbol": "SBIN-EQ",
+    "symbol": "NSE_EQ|INE848E01016",
     "price": 520.75,
     "volume": 1000,
     "bid": 520.50,
@@ -185,11 +185,11 @@ GET /dashboard
 **Response:**
 ```json
 {
-  "symbol": "SBIN-EQ",
+  "symbol": "NSE_EQ|INE848E01016",
   "currentPrice": 520.75,
   "candles": [
     {
-      "symbol": "SBIN-EQ",
+      "symbol": "NSE_EQ|INE848E01016",
       "timestamp": 1719734400000,
       "open": 520.50,
       "high": 521.00,
@@ -199,7 +199,7 @@ GET /dashboard
     }
   ],
   "indicators": {
-    "symbol": "SBIN-EQ",
+    "symbol": "NSE_EQ|INE848E01016",
     "timestamp": "2024-06-30T10:00:00.000Z",
     "price": 520.75,
     "ema20": 520.60,
@@ -225,7 +225,7 @@ GET /dashboard
   },
   "activeTradePair": {
     "id": "PAIR_1719734400000",
-    "symbol": "SBIN-EQ",
+    "symbol": "NSE_EQ|INE848E01016",
     "status": "ACTIVE",
     "buyTrade": {
       "id": "BUY_1719734400000",
@@ -302,7 +302,7 @@ GET /settings
 **Response:**
 ```json
 {
-  "selectedStock": "SBIN-EQ",
+  "selectedStock": "NSE_EQ|INE848E01016",
   "quantity": 1,
   "buySLPercent": 1,
   "buyTargetPercent": 3,
@@ -320,7 +320,7 @@ PUT /settings
 **Request Body:**
 ```json
 {
-  "selectedStock": "INFY-EQ",
+  "selectedStock": "NSE_EQ|INE009A01021",
   "quantity": 2,
   "buySLPercent": 1.5,
   "buyTargetPercent": 3.5,
@@ -333,7 +333,7 @@ PUT /settings
 **Response:**
 ```json
 {
-  "selectedStock": "INFY-EQ",
+  "selectedStock": "NSE_EQ|INE009A01021",
   "quantity": 2,
   "buySLPercent": 1.5,
   "buyTargetPercent": 3.5,
@@ -355,7 +355,7 @@ GET /reports/trade-history/:symbol
 **Response:**
 ```json
 {
-  "symbol": "SBIN-EQ",
+  "symbol": "NSE_EQ|INE848E01016",
   "totalTrades": 5,
   "trades": [
     {
@@ -396,7 +396,7 @@ GET /reports/ai-analysis/:symbol
 **Response:**
 ```json
 {
-  "symbol": "SBIN-EQ",
+  "symbol": "NSE_EQ|INE848E01016",
   "totalAnalyses": 10,
   "decisions": {
     "yes": 3,
@@ -426,7 +426,7 @@ GET /reports/daily-summary/:symbol
 ```json
 {
   "date": "2024-06-30",
-  "symbol": "SBIN-EQ",
+  "symbol": "NSE_EQ|INE848E01016",
   "totalTrades": 5,
   "winningTrades": 3,
   "losingTrades": 2,
@@ -495,7 +495,7 @@ Currently, no authentication is implemented. For production, add:
 
 Real-time market data updates via WebSocket:
 ```javascript
-const ws = new WebSocket('ws://localhost:3000/market/ticks');
+const ws = new WebSocket('ws://localhost:3001/market/ticks');
 ws.onmessage = (event) => {
   console.log('New tick:', JSON.parse(event.data));
 };

@@ -144,7 +144,7 @@ If decision == YES → Create trade pair
 ```
 {
   id: "PAIR_1719734400000",
-  symbol: "SBIN-EQ",
+   symbol: "NSE_EQ|INE848E01016",
   status: "ACTIVE" | "CLOSED",
   
   buyTrade: {

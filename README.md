@@ -97,9 +97,15 @@ UPSTOX_API_KEY=your_key
 UPSTOX_API_SECRET=your_secret
 UPSTOX_ACCESS_TOKEN=your_token
 OPENAI_API_KEY=your_key
+OPENAI_MODEL=gpt-4o-mini
+OPENAI_MAX_RETRIES=2
+OPENAI_TIMEOUT_MS=20000
 PORT=3000
-DEFAULT_STOCK_SYMBOL=SBIN-EQ
+DEFAULT_STOCK_SYMBOL=NSE_EQ|INE848E01016
 DEFAULT_STOCK_QUANTITY=1
+UPSTOX_MARKET_FEED_MODE=ltpc
+UPSTOX_INTRADAY_CANDLE_UNIT=minutes
+UPSTOX_INTRADAY_CANDLE_INTERVAL=1
 BUY_SL_PERCENT=1
 BUY_TARGET_PERCENT=3
 SELL_SL_PERCENT=1
@@ -138,7 +144,7 @@ Frontend runs on `http://localhost:5173`
 ### Market
 - `GET /market/status` - Get market connection status
 - `GET /market/current-symbol` - Get current trading symbol
-- `POST /market/switch-symbol/:symbol` - Switch trading symbol
+- `POST /market/switch-symbol/:symbol` - Switch trading instrument key
 - `GET /market/historical-candles/:symbol` - Fetch historical candles
 - `GET /market/ticks/:symbol` - Get latest market ticks
 

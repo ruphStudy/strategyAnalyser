@@ -75,8 +75,11 @@ class ApiClient {
   }
 
   // Reports endpoints
-  getTradeHistoryReport(symbol: string) {
-    return this.client.get(`/reports/trade-history/${symbol}`);
+  getTradeHistoryReport(symbol: string, dateFrom?: string, dateTo?: string) {
+    const params: Record<string, string> = {};
+    if (dateFrom) params.dateFrom = dateFrom;
+    if (dateTo) params.dateTo = dateTo;
+    return this.client.get(`/reports/trade-history/${symbol}`, { params });
   }
 
   getAIAnalysisReport(symbol: string) {
@@ -97,6 +100,70 @@ class ApiClient {
     return this.client.get(`/reports/trade-history/${symbol}/export/csv`, {
       responseType: 'blob',
     });
+  }
+
+  // AI Strategy Research endpoints
+  runStrategyResearch(payload: { stock: string; timeframe: string; historicalPeriodDays: number; symbolName?: string }) {
+    return this.client.post('/strategy-research/run', payload);
+  }
+
+  getStrategyResearchJobs(params: { stock?: string } = {}) {
+    return this.client.get('/strategy-research/jobs', { params });
+  }
+
+  getStrategyResearchJob(jobId: string) {
+    return this.client.get(`/strategy-research/jobs/${jobId}`);
+  }
+
+  getStrategyLibrary(params: { stock?: string; status?: string } = {}) {
+    return this.client.get('/strategy-research/library', { params });
+  }
+
+  getActiveStrategy(stock: string) {
+    return this.client.get(`/strategy-research/library/active/${stock}`);
+  }
+
+  updateStrategyLibraryStatus(libraryId: string, status: string) {
+    return this.client.patch(`/strategy-research/library/${libraryId}/status`, { status });
+  }
+
+  getStrategyBacktestReport(strategyId: string) {
+    return this.client.get(`/strategy-research/backtests/${strategyId}`);
+  }
+
+  getStrategyEvolution(stock: string) {
+    return this.client.get(`/strategy-research/evolution/${stock}`);
+  }
+
+  getDirectionalDashboard() {
+    return this.client.get('/directional-trading/dashboard');
+  }
+
+  getDirectionalSettings() {
+    return this.client.get('/directional-trading/settings');
+  }
+
+  updateDirectionalSettings(settings: any) {
+    return this.client.put('/directional-trading/settings', settings);
+  }
+
+  getDirectionalReports(dateFrom?: string, dateTo?: string) {
+    const params: Record<string, string> = {};
+    if (dateFrom) params.dateFrom = dateFrom;
+    if (dateTo) params.dateTo = dateTo;
+    return this.client.get('/directional-trading/reports', { params });
+  }
+
+  getDirectionalAnalysis(params: any = {}) {
+    return this.client.get('/directional-trading/analysis', { params });
+  }
+
+  startDirectionalTrading() {
+    return this.client.post('/directional-trading/start');
+  }
+
+  stopDirectionalTrading() {
+    return this.client.post('/directional-trading/stop');
   }
 }
 

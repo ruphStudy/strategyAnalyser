@@ -1,5 +1,6 @@
 import { Controller, Get, Put, Body } from '@nestjs/common';
 import { SettingsService, SettingsData } from './settings.service';
+import { UpdateSettingsDto } from './dtos/update-settings.dto';
 
 @Controller('settings')
 export class SettingsController {
@@ -11,7 +12,7 @@ export class SettingsController {
   }
 
   @Put()
-  async updateSettings(@Body() updateData: Partial<SettingsData>): Promise<SettingsData> {
+  async updateSettings(@Body() updateData: UpdateSettingsDto): Promise<SettingsData> {
     return this.settingsService.updateSettings(updateData);
   }
 }

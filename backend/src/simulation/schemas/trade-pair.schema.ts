@@ -11,6 +11,9 @@ export class TradePair {
   @Prop({ required: true })
   symbol: string;
 
+  @Prop()
+  symbolName?: string;
+
   @Prop({ required: true, enum: ['ACTIVE', 'CLOSED'] })
   status: string;
 

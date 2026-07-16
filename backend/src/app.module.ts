@@ -4,7 +4,6 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { MarketModule } from './market/market.module';
-import { CandleModule } from './candle/candle.module';
 import { IndicatorModule } from './indicator/indicator.module';
 import { AiAnalysisModule } from './ai-analysis/ai-analysis.module';
 import { SimulationModule } from './simulation/simulation.module';
@@ -13,12 +12,14 @@ import { AnalysisModule } from './analysis/analysis.module';
 import { DashboardModule } from './dashboard/dashboard.module';
 import { SettingsModule } from './settings/settings.module';
 import { ReportModule } from './report/report.module';
+import { StrategyResearchModule } from './strategy-research/strategy-research.module';
+import { DirectionalTradingModule } from './directional-trading/directional-trading.module';
 
 @Module({
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
-      envFilePath: '.env',
+      envFilePath: ['.env', 'backend/.env'],
     }),
     MongooseModule.forRootAsync({
       imports: [ConfigModule],
@@ -28,7 +29,6 @@ import { ReportModule } from './report/report.module';
       }),
     }),
     MarketModule,
-    CandleModule,
     IndicatorModule,
     AiAnalysisModule,
     SimulationModule,
@@ -37,6 +37,8 @@ import { ReportModule } from './report/report.module';
     DashboardModule,
     SettingsModule,
     ReportModule,
+    StrategyResearchModule,
+    DirectionalTradingModule,
   ],
   controllers: [AppController],
   providers: [AppService],

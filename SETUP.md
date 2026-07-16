@@ -75,14 +75,20 @@ UPSTOX_ACCESS_TOKEN=your_upstox_access_token
 
 # OpenAI API Key
 OPENAI_API_KEY=your_openai_api_key
+OPENAI_MODEL=gpt-4o-mini
+OPENAI_MAX_RETRIES=2
+OPENAI_TIMEOUT_MS=20000
 
 # Server Configuration
 PORT=3000
 NODE_ENV=development
 
 # Market Data Configuration
-DEFAULT_STOCK_SYMBOL=SBIN-EQ
+DEFAULT_STOCK_SYMBOL=NSE_EQ|INE848E01016
 DEFAULT_STOCK_QUANTITY=1
+UPSTOX_MARKET_FEED_MODE=ltpc
+UPSTOX_INTRADAY_CANDLE_UNIT=minutes
+UPSTOX_INTRADAY_CANDLE_INTERVAL=1
 
 # Trade Parameters
 BUY_SL_PERCENT=1
@@ -213,7 +219,7 @@ npm install
 ## Next Steps
 
 1. Go to Settings page and configure:
-   - Stock symbol (default: SBIN-EQ)
+   - Upstox instrument key (default: NSE_EQ|INE848E01016)
    - Trade quantity
    - SL and target percentages
    - AI analysis interval
@@ -240,7 +246,7 @@ npm install
 | OPENAI_API_KEY | OpenAI API key | - |
 | PORT | Backend server port | 3000 |
 | NODE_ENV | Environment | development |
-| DEFAULT_STOCK_SYMBOL | Trading symbol | SBIN-EQ |
+| DEFAULT_STOCK_SYMBOL | Upstox instrument key | `NSE_EQ|INE848E01016` |
 | DEFAULT_STOCK_QUANTITY | Share quantity | 1 |
 | BUY_SL_PERCENT | BUY stop loss % | 1 |
 | BUY_TARGET_PERCENT | BUY target % | 3 |

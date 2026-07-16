@@ -1,6 +1,20 @@
 import { MarketTickDto } from '../../common/dtos/market.dto';
 
 export class UpstoxTickMapper {
+  static mapFeedToMarketTicks(payload: any): MarketTickDto[] {
+    const feeds = payload?.feeds ?? payload?.data?.feeds ?? null;
+    if (!feeds || typeof feeds !== 'object') {
+      return [];
+    }
+
+    return Object.keys(feeds)
+      .map((instrumentKey) => this.mapFeedToMarketTick(
+        { ...payload, feeds: { [instrumentKey]: feeds[instrumentKey] } },
+        instrumentKey,
+      ))
+      .filter((tick): tick is MarketTickDto => Boolean(tick));
+  }
+
   static mapFeedToMarketTick(payload: any, symbol: string): MarketTickDto | null {
     if (!payload) {
       return null;
@@ -32,8 +46,12 @@ export class UpstoxTickMapper {
 
       const price = Number(feedContent.ltp ?? 0);
       const volume = Number(feedContent.ltq ?? 0);
-      const bid = Number(feedContent.bidP ?? feedContent.bid ?? 0);
-      const ask = Number(feedContent.askP ?? feedContent.ask ?? 0);
+      const firstQuote =
+        feed.fullFeed?.marketFF?.marketLevel?.bidAskQuote?.[0] ??
+        feed.firstLevelWithGreeks?.firstDepth;
+      const bid = Number(firstQuote?.bidP ?? 0);
+      const ask = Number(firstQuote?.askP ?? 0);
+      const timestamp = Number(feedContent.ltt ?? feedResponse.currentTs ?? Date.now());
 
       if (!Number.isFinite(price) || price <= 0) {
         return null;
@@ -43,9 +61,9 @@ export class UpstoxTickMapper {
         symbol: symbol === 'UNKNOWN' ? instrumentKey : symbol,
         price,
         volume,
-        timestamp: Date.now(),
-        bid: Number.isFinite(bid) ? bid : undefined,
-        ask: Number.isFinite(ask) ? ask : undefined,
+        timestamp: Number.isFinite(timestamp) ? timestamp : Date.now(),
+        bid: Number.isFinite(bid) && bid > 0 ? bid : undefined,
+        ask: Number.isFinite(ask) && ask > 0 ? ask : undefined,
       };
     }
 
@@ -60,6 +78,7 @@ export class UpstoxTickMapper {
     const volume = Number(quote.volume ?? quote.vol ?? 0);
     const bid = Number(quote.bid ?? quote.best_bid ?? 0);
     const ask = Number(quote.ask ?? quote.best_ask ?? 0);
+    const timestamp = Number(quote.ltt ?? quote.timestamp ?? payload.currentTs ?? Date.now());
 
     if (!Number.isFinite(price) || price <= 0) {
       return null;
@@ -69,9 +88,9 @@ export class UpstoxTickMapper {
       symbol,
       price,
       volume,
-      timestamp: Date.now(),
-      bid: Number.isFinite(bid) ? bid : undefined,
-      ask: Number.isFinite(ask) ? ask : undefined,
+      timestamp: Number.isFinite(timestamp) ? timestamp : Date.now(),
+      bid: Number.isFinite(bid) && bid > 0 ? bid : undefined,
+      ask: Number.isFinite(ask) && ask > 0 ? ask : undefined,
     };
   }
 }

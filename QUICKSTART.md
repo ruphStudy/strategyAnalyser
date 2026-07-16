@@ -55,7 +55,7 @@ Frontend starts on `http://localhost:5173`
 
 ```bash
 # Test backend health
-curl http://localhost:3000/health
+curl http://localhost:3001/health
 
 # Should return:
 # {"status":"ok","timestamp":"..."}
@@ -134,17 +134,17 @@ frontend/src/
 
 ### Check Application Status
 ```bash
-curl http://localhost:3000/analysis/status
+curl http://localhost:3001/analysis/status
 ```
 
 ### Start Analysis
 ```bash
-curl -X POST http://localhost:3000/analysis/start
+curl -X POST http://localhost:3001/analysis/start
 ```
 
 ### Get Dashboard Data
 ```bash
-curl http://localhost:3000/dashboard
+curl http://localhost:3001/dashboard
 ```
 
 ### View Current Settings
@@ -157,7 +157,7 @@ curl http://localhost:3000/settings
 curl -X PUT http://localhost:3000/settings \
   -H "Content-Type: application/json" \
   -d '{
-    "selectedStock": "INFY-EQ",
+      "selectedStock": "NSE_EQ|INE009A01021",
     "quantity": 2,
     "buySLPercent": 1.5,
     "buyTargetPercent": 3.5,

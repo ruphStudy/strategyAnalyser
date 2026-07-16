@@ -1,45 +1,68 @@
 import { Injectable } from '@nestjs/common';
 import { MarketService } from '../market/market.service';
-import { CandleService } from '../candle/candle.service';
-import { IndicatorService } from '../indicator/indicator.service';
 import { AIAnalysisService } from '../ai-analysis/ai-analysis.service';
 import { SimulationService } from '../simulation/simulation.service';
 import { AnalysisOrchestrator } from '../analysis/analysis.orchestrator';
+import { MarketStateService } from '../market/market-state.service';
+import { SettingsService } from '../settings/settings.service';
 
 @Injectable()
 export class DashboardService {
   constructor(
     private marketService: MarketService,
-    private candleService: CandleService,
-    private indicatorService: IndicatorService,
     private aiAnalysisService: AIAnalysisService,
     private simulationService: SimulationService,
     private analysisOrchestrator: AnalysisOrchestrator,
+    private marketStateService: MarketStateService,
+    private settingsService: SettingsService,
   ) {}
 
   async getDashboardData(): Promise<any> {
-    const symbol = this.marketService.getCurrentSymbol();
-    const latestCandles = await this.candleService.getRecentCandles(symbol, 50);
-    const latestIndicators = await this.indicatorService.getLatestSnapshot(symbol);
-    const latestAnalysis = await this.aiAnalysisService.getLatestAnalysis(symbol);
-    const activePair = this.simulationService.getActiveTradePair();
+    const settings = await this.settingsService.getSettings();
+    const symbols = settings.watchlist.length > 0 ? settings.watchlist : [settings.selectedStock];
+    const memoryActivePairs = this.simulationService.getActiveTradePairs();
+    const databaseActivePairs = memoryActivePairs.length === 0
+      ? await this.simulationService.getActiveTradePairsFromDatabase()
+      : [];
+    const cards = await Promise.all(symbols.map(async (symbol) => {
+      const marketState = this.marketStateService.getSnapshot(symbol);
+      const stats = await this.simulationService.getTradePairStats(symbol);
+      const activeTradePair = marketState.activeTradePair
+        ?? this.simulationService.getActiveTradePair(symbol)
+        ?? databaseActivePairs.find((pair) => pair.symbol === symbol)
+        ?? null;
+
+      return {
+        symbol,
+        currentPrice: marketState.currentPrice,
+        candles: marketState.candles.slice(-50),
+        indicators: marketState.indicators,
+        latestAnalysis: marketState.latestAnalysis,
+        activeTradePair,
+        statistics: stats,
+      };
+    }));
+    const primaryCard = cards[0];
     const analysisStatus = await this.analysisOrchestrator.getStatus();
-    const stats = await this.simulationService.getTradePairStats(symbol);
 
     return {
-      symbol,
-      currentPrice: latestCandles.length > 0 ? latestCandles[latestCandles.length - 1].close : 0,
-      candles: latestCandles,
-      indicators: latestIndicators,
-      latestAnalysis,
-      activeTradePair: activePair,
+      symbol: primaryCard?.symbol ?? settings.selectedStock,
+      watchlist: symbols,
+      cards,
+      currentPrice: primaryCard?.currentPrice ?? 0,
+      candles: primaryCard?.candles ?? [],
+      indicators: primaryCard?.indicators ?? null,
+      latestAnalysis: primaryCard?.latestAnalysis ?? null,
+      activeTradePair: primaryCard?.activeTradePair ?? null,
       analysisStatus: {
+        running: analysisStatus.isAnalyzing,
         isRunning: analysisStatus.isAnalyzing,
         isMonitoring: analysisStatus.isMonitoring,
         hasActiveTrade: analysisStatus.hasActiveTradePair,
+        activeTradePairs: analysisStatus.activeTradePairs,
         timeUntilNextAnalysis: analysisStatus.timeUntilNextAnalysis,
       },
-      statistics: stats,
+      statistics: primaryCard?.statistics ?? null,
     };
   }
 

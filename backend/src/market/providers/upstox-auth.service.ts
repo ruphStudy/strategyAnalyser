@@ -25,7 +25,9 @@ export class UpstoxAuthService {
       this.logger.debug('Validating Upstox access token');
       const response = await axios.get(this.config.tokenValidateUrl || DEFAULT_UPSTOX_TOKEN_VALIDATE_URL, {
         headers: {
-          Authorization: `Bearer ${this.config.accessToken}`,
+          'Authorization': `Bearer ${this.config.accessToken}`,
+          'Accept': 'application/json',
+          'Content-Type': 'application/json',
         },
         timeout: 10000,
       });
@@ -53,32 +55,41 @@ export class UpstoxAuthService {
     }
   }
 
-  async getValidAccessToken(): Promise<string | null> {
+  async getValidAccessToken(): Promise<string> {
+    if (!this.config.accessToken) {
+      throw new Error(
+        'UPSTOX_ACCESS_TOKEN was not loaded. Check backend/.env and restart the backend process.',
+      );
+    }
+
+    // Check if validation should be skipped
+    const skipValidation = this.configService.get<string>('UPSTOX_SKIP_TOKEN_VALIDATION');
+    if (skipValidation === 'true' || skipValidation === '1') {
+      this.logger.log('Upstox token validation skipped (UPSTOX_SKIP_TOKEN_VALIDATION=true)');
+      return this.config.accessToken;
+    }
+
     const isValid = await this.validateAccessToken();
     if (isValid) {
       return this.config.accessToken;
     }
 
-    this.logger.error(
-      'Upstox access token is invalid or expired. Please provide a valid UPSTOX_ACCESS_TOKEN and restart the service.',
+    this.logger.warn(
+      'Token validation failed, but will attempt to use token anyway. Set UPSTOX_SKIP_TOKEN_VALIDATION=true in .env to skip validation.',
     );
-    return null;
+    return this.config.accessToken;
   }
 
   async getAuthorizedMarketFeedUrl(accessToken: string): Promise<string> {
-    if (this.config.feedUrl) {
-      this.logger.log('Using configured Upstox feed URL from UPSTOX_FEED_URL');
-      return this.config.feedUrl;
-    }
-
-    const authorizeUrl = this.config.feedAuthorizeUrl || DEFAULT_UPSTOX_FEED_AUTHORIZE_URL;
+    const authorizeUrl = DEFAULT_UPSTOX_FEED_AUTHORIZE_URL;
     this.logger.log(`Requesting authorized feed URL from Upstox via ${authorizeUrl}`);
 
     try {
       const response = await axios.get(authorizeUrl, {
         headers: {
-          Authorization: `Bearer ${accessToken}`,
-          Accept: 'application/json',
+          'Authorization': `Bearer ${accessToken}`,
+          'Accept': 'application/json',
+          'Content-Type': 'application/json',
         },
         timeout: 10000,
       });

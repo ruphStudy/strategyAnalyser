@@ -1,6 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { EventEmitter } from 'events';
 import WebSocket from 'ws';
 import protobuf, { Type } from 'protobufjs';
 import { CandleDto, MarketTickDto } from '../../common/dtos/market.dto';
@@ -138,15 +137,20 @@ export class UpstoxMarketDataProvider implements IMarketDataProvider {
   private readonly errorCallbacks: Array<(error: any) => void> = [];
   private readonly connectCallbacks: Array<() => void> = [];
   private readonly disconnectCallbacks: Array<() => void> = [];
-  private readonly emitter = new EventEmitter();
 
   private wsConnection: WebSocket | null = null;
   private reconnectAttempts = 0;
-  private readonly maxReconnectAttempts = 5;
   private readonly reconnectIntervalMs = 5000;
   private isConnecting = false;
-  private activeSymbol: string | null = null;
+  private activeSymbols = new Set<string>();
+  private activeMode: UpstoxMarketFeedMode = 'ltpc';
   private readonly connectionTimeoutMs = 10000;
+  private readonly heartbeatIntervalMs = 30000;
+  private readonly staleFeedTimeoutMs = 90000;
+  private heartbeatTimer: NodeJS.Timeout | null = null;
+  private reconnectTimer: NodeJS.Timeout | null = null;
+  private lastMessageAt = 0;
+  private shouldReconnect = true;
   private protobufMessageType: Type | null = null;
 
   constructor(
@@ -167,30 +171,36 @@ export class UpstoxMarketDataProvider implements IMarketDataProvider {
     }
 
     this.isConnecting = true;
+    this.shouldReconnect = true;
 
     try {
       await this.loadProtobufSchemaIfConfigured();
 
       const token = await this.authService.getValidAccessToken();
-      if (!token) {
-        throw new Error('Upstox access token unavailable');
-      }
 
       const feedUrl = await this.authService.getAuthorizedMarketFeedUrl(token);
       const safeWsUrl = feedUrl.replace(/(code|access_token|requestId)=[^&]+/g, '$1=<redacted>');
 
       this.logger.log('Connecting to Upstox market feed');
-      this.logger.debug({ feedUrl, safeWsUrl, feedUrlLength: feedUrl.length, tokenPresent: Boolean(token) });
-      this.wsConnection = new WebSocket(feedUrl);
+      this.logger.debug({ safeWsUrl, feedUrlLength: feedUrl.length, tokenPresent: Boolean(token) });
+      this.cleanupConnection();
+      this.wsConnection = new WebSocket(feedUrl, { followRedirects: true });
 
       this.wsConnection.on('open', () => {
         this.logger.log('Upstox WebSocket connected');
         this.reconnectAttempts = 0;
         this.isConnecting = false;
+        this.lastMessageAt = Date.now();
+        this.startHeartbeat();
         this.connectCallbacks.forEach((cb) => cb());
+
+        if (this.activeSymbols.size > 0) {
+          this.sendSubscription('sub', Array.from(this.activeSymbols), this.activeMode);
+        }
       });
 
       this.wsConnection.on('message', (data: WebSocket.Data) => {
+        this.lastMessageAt = Date.now();
         if (typeof data === 'string') {
           this.handleMessage(data);
           return;
@@ -226,8 +236,11 @@ export class UpstoxMarketDataProvider implements IMarketDataProvider {
       this.wsConnection.on('close', () => {
         this.logger.warn('Upstox WebSocket closed');
         this.isConnecting = false;
+        this.stopHeartbeat();
         this.disconnectCallbacks.forEach((cb) => cb());
-        this.attemptReconnect();
+        if (this.shouldReconnect) {
+          this.attemptReconnect();
+        }
       });
 
       await this.waitForOpenConnection();
@@ -244,18 +257,22 @@ export class UpstoxMarketDataProvider implements IMarketDataProvider {
   }
 
   async disconnect(): Promise<void> {
+    this.shouldReconnect = false;
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    this.stopHeartbeat();
     if (this.wsConnection) {
       this.wsConnection.removeAllListeners();
       this.wsConnection.close();
       this.wsConnection = null;
     }
-
-    this.activeSymbol = null;
     this.logger.log('Disconnected from Upstox market feed');
   }
 
   async reconnect(): Promise<void> {
-    await this.disconnect();
+    this.cleanupConnection();
     await this.connect();
   }
 
@@ -264,19 +281,12 @@ export class UpstoxMarketDataProvider implements IMarketDataProvider {
       throw new Error('Upstox WebSocket is not connected');
     }
 
-    this.activeSymbol = symbol;
+    this.assertInstrumentKey(symbol);
+
+    this.activeSymbols.add(symbol);
+    this.activeMode = this.getConfiguredMode();
     this.logger.log(`Subscribing to ${symbol}`);
-
-    const payload = {
-      guid: `sub-${Date.now()}`,
-      method: 'sub',
-      data: {
-        mode: 'ltpc',
-        instrumentKeys: [symbol],
-      },
-    };
-
-    this.wsConnection.send(JSON.stringify(payload));
+    this.sendSubscription('sub', symbol, this.activeMode);
   }
 
   async unsubscribe(symbol: string): Promise<void> {
@@ -285,16 +295,30 @@ export class UpstoxMarketDataProvider implements IMarketDataProvider {
     }
 
     this.logger.log(`Unsubscribing from ${symbol}`);
+    this.sendSubscription('unsub', symbol, this.activeMode);
+
+    this.activeSymbols.delete(symbol);
+  }
+
+  private sendSubscription(
+    method: 'sub' | 'unsub' | 'change_mode',
+    symbol: string | string[],
+    mode: UpstoxMarketFeedMode,
+  ): void {
+    if (!this.wsConnection || this.wsConnection.readyState !== WebSocket.OPEN) {
+      return;
+    }
+
     const payload = {
-      guid: `unsub-${Date.now()}`,
-      method: 'unsub',
+      guid: `${method}-${Date.now()}`,
+      method,
       data: {
-        mode: 'ltpc',
-        instrumentKeys: [symbol],
+        mode,
+        instrumentKeys: Array.isArray(symbol) ? symbol : [symbol],
       },
     };
 
-    this.wsConnection.send(JSON.stringify(payload));
+    this.wsConnection.send(Buffer.from(JSON.stringify(payload)));
   }
 
   async fetchHistoricalCandles(symbol: string, count = 100): Promise<CandleDto[]> {
@@ -352,26 +376,96 @@ export class UpstoxMarketDataProvider implements IMarketDataProvider {
     }
   }
 
+  private startHeartbeat(): void {
+    this.stopHeartbeat();
+    this.heartbeatTimer = setInterval(() => {
+      const connection = this.wsConnection;
+      if (!connection || connection.readyState !== WebSocket.OPEN) {
+        return;
+      }
+
+      const staleForMs = Date.now() - this.lastMessageAt;
+      if (staleForMs > this.staleFeedTimeoutMs) {
+        this.logger.warn(`Upstox WebSocket stale for ${staleForMs}ms; reconnecting`);
+        connection.terminate();
+        return;
+      }
+
+      connection.ping();
+    }, this.heartbeatIntervalMs);
+  }
+
+  private stopHeartbeat(): void {
+    if (this.heartbeatTimer) {
+      clearInterval(this.heartbeatTimer);
+      this.heartbeatTimer = null;
+    }
+  }
+
+  private cleanupConnection(): void {
+    this.stopHeartbeat();
+    if (this.wsConnection) {
+      this.wsConnection.removeAllListeners();
+      this.wsConnection.terminate();
+      this.wsConnection = null;
+    }
+  }
+
   private attemptReconnect(): void {
-    if (this.reconnectAttempts >= this.maxReconnectAttempts) {
-      this.logger.error('Max reconnect attempts reached for Upstox WebSocket');
+    if (this.reconnectTimer || this.isConnecting) {
       return;
     }
 
     this.reconnectAttempts += 1;
-    this.logger.warn(`Reconnect attempt ${this.reconnectAttempts}/${this.maxReconnectAttempts}`);
+    const retryDelayMs = Math.min(this.reconnectIntervalMs * this.reconnectAttempts, 60000);
+    this.logger.warn(`Reconnect attempt ${this.reconnectAttempts} scheduled in ${retryDelayMs}ms`);
 
-    setTimeout(() => {
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
       this.connect().catch((error) => {
         this.logger.error('Reconnect failed', error?.message || error);
+        this.attemptReconnect();
       });
-    }, this.reconnectIntervalMs);
+    }, retryDelayMs);
+  }
+
+  private getConfiguredMode(): UpstoxMarketFeedMode {
+    const configuredMode = this.configService.get<string>('UPSTOX_MARKET_FEED_MODE');
+    const mode = configuredMode || (this.hasIndexSubscription() ? 'full' : 'ltpc');
+    if (this.isSupportedMode(mode)) {
+      return mode;
+    }
+
+    this.logger.warn(`Unsupported UPSTOX_MARKET_FEED_MODE '${mode}', using ltpc`);
+    return 'ltpc';
+  }
+
+  private hasIndexSubscription(): boolean {
+    return Array.from(this.activeSymbols).some((symbol) => symbol.startsWith('NSE_INDEX|'));
+  }
+
+  private isSupportedMode(mode: string): mode is UpstoxMarketFeedMode {
+    return ['ltpc', 'option_greeks', 'full', 'full_d30'].includes(mode);
+  }
+
+  private assertInstrumentKey(symbol: string): void {
+    if (!symbol.includes('|')) {
+      throw new Error(
+        `Upstox V3 requires an instrument key such as NSE_EQ|INE848E01016, received '${symbol}'`,
+      );
+    }
   }
 
   private handleMessage(raw: string): void {
     try {
       const payload = JSON.parse(raw);
-      const tick = UpstoxTickMapper.mapFeedToMarketTick(payload, this.activeSymbol || 'UNKNOWN');
+      const ticks = UpstoxTickMapper.mapFeedToMarketTicks(payload);
+      if (ticks.length > 0) {
+        ticks.forEach((tick) => this.tickCallbacks.forEach((cb) => cb(tick)));
+        return;
+      }
+
+      const tick = UpstoxTickMapper.mapFeedToMarketTick(payload, 'UNKNOWN');
       if (tick) {
         this.tickCallbacks.forEach((cb) => cb(tick));
       } else {
@@ -387,3 +481,5 @@ export class UpstoxMarketDataProvider implements IMarketDataProvider {
     }
   }
 }
+
+type UpstoxMarketFeedMode = 'ltpc' | 'option_greeks' | 'full' | 'full_d30';

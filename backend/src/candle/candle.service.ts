@@ -1,7 +1,4 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
-import { Candle, CandleDocument } from './schemas/candle.schema';
 import { MarketTickDto, CandleDto } from '../common/dtos/market.dto';
 
 @Injectable()
@@ -9,11 +6,7 @@ export class CandleService {
   private logger = new Logger('CandleService');
   private candleBuffer: Map<string, CandleData> = new Map();
   private lastCandleTime: Map<string, number> = new Map();
-
-  constructor(
-    @InjectModel(Candle.name)
-    private candleModel: Model<CandleDocument>,
-  ) {}
+  private completedCandles: Map<string, CandleDto[]> = new Map();
 
   async processTick(tick: MarketTickDto): Promise<void> {
     const symbol = tick.symbol;
@@ -60,15 +53,17 @@ export class CandleService {
     }
 
     try {
-      await this.candleModel.create({
+      const candles = this.completedCandles.get(symbol) || [];
+      candles.push({
         symbol,
-        timestamp: new Date(candleData.time),
+        timestamp: candleData.time,
         open: candleData.open,
         high: candleData.high,
         low: candleData.low,
         close: candleData.close,
         volume: candleData.volume,
       });
+      this.completedCandles.set(symbol, candles.slice(-100));
       this.logger.debug(`Saved candle for ${symbol}`);
     } catch (error) {
       this.logger.error(`Failed to save candle for ${symbol}`, error);
@@ -96,43 +91,11 @@ export class CandleService {
     symbol: string,
     limit: number = 100,
   ): Promise<CandleDto[]> {
-    const candles = await this.candleModel
-      .find({ symbol })
-      .sort({ timestamp: -1 })
-      .limit(limit)
-      .exec();
-
-    return candles
-      .reverse()
-      .map((c) => ({
-        symbol: c.symbol,
-        timestamp: c.timestamp.getTime(),
-        open: c.open,
-        high: c.high,
-        low: c.low,
-        close: c.close,
-        volume: c.volume,
-      }));
+    return (this.completedCandles.get(symbol) || []).slice(-limit);
   }
 
   async getRecentCandles(symbol: string, count: number = 20): Promise<CandleDto[]> {
-    const candles = await this.candleModel
-      .find({ symbol })
-      .sort({ timestamp: -1 })
-      .limit(count)
-      .exec();
-
-    return candles
-      .reverse()
-      .map((c) => ({
-        symbol: c.symbol,
-        timestamp: c.timestamp.getTime(),
-        open: c.open,
-        high: c.high,
-        low: c.low,
-        close: c.close,
-        volume: c.volume,
-      }));
+    return (this.completedCandles.get(symbol) || []).slice(-count);
   }
 
   async getCandlesByTimeRange(
@@ -140,23 +103,9 @@ export class CandleService {
     startTime: Date,
     endTime: Date,
   ): Promise<CandleDto[]> {
-    const candles = await this.candleModel
-      .find({
-        symbol,
-        timestamp: { $gte: startTime, $lte: endTime },
-      })
-      .sort({ timestamp: 1 })
-      .exec();
-
-    return candles.map((c) => ({
-      symbol: c.symbol,
-      timestamp: c.timestamp.getTime(),
-      open: c.open,
-      high: c.high,
-      low: c.low,
-      close: c.close,
-      volume: c.volume,
-    }));
+    return (this.completedCandles.get(symbol) || []).filter(
+      (candle) => candle.timestamp >= startTime.getTime() && candle.timestamp <= endTime.getTime(),
+    );
   }
 
   async closeCurrentCandle(symbol: string): Promise<void> {

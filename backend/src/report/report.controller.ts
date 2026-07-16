@@ -1,4 +1,4 @@
-import { Controller, Get, Param, Res } from '@nestjs/common';
+import { Controller, Get, Param, Query, Res } from '@nestjs/common';
 import { Response } from 'express';
 import { ReportService } from './report.service';
 
@@ -7,8 +7,12 @@ export class ReportController {
   constructor(private readonly reportService: ReportService) {}
 
   @Get('trade-history/:symbol')
-  async getTradeHistoryReport(@Param('symbol') symbol: string): Promise<any> {
-    return this.reportService.getTradeHistoryReport(symbol);
+  async getTradeHistoryReport(
+    @Param('symbol') symbol: string,
+    @Query('dateFrom') dateFrom?: string,
+    @Query('dateTo') dateTo?: string,
+  ): Promise<any> {
+    return this.reportService.getTradeHistoryReport(symbol, 1000, dateFrom, dateTo);
   }
 
   @Get('ai-analysis/:symbol')

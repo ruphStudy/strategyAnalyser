@@ -8,8 +8,14 @@ export class ApplicationSettings {
   @Prop({ required: true })
   selectedStock: string;
 
+  @Prop({ type: [String], required: true, default: [] })
+  watchlist: string[];
+
   @Prop({ required: true })
   quantity: number;
+
+  @Prop({ default: 1 })
+  derivativeLots: number;
 
   @Prop({ required: true })
   buySLPercent: number;
